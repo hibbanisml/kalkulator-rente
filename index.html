@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kalkulator Rente Pranumerando</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { background-color: #f0f2f5; padding: 20px; min-height: 100vh; }
+        .card { border: none; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); height: 100%; }
+        .btn-primary { background-color: #4e73df; border: none; font-weight: bold; }
+        .btn-outline-secondary { font-weight: bold; }
+        .form-label { font-weight: 600; color: #444; }
+        .result-placeholder {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            color: #aaa;
+            border: 2px dashed #ccc;
+            border-radius: 12px;
+            text-align: center;
+        }
+        /* Kotak Nilai Akhir Tanpa Aksen Biru */
+        .total-card {
+            border: 1px solid #dee2e6; /* Abu-abu standar */
+            background-color: #ffffff;
+            border-radius: 12px;
+        }
+        #hasilSection { display: none; }
+        canvas { max-height: 350px; }
+    </style>
+</head>
+<body>
+
+<div class="container-fluid shadow-sm bg-white p-3 mb-4 rounded text-center">
+    <h4 class="fw-bold text-dark mb-0">Kalkulator Rente Akhir Pranumerando</h4>
+</div>
+
+<div class="container-fluid">
+    <div class="row">
+        <div class="col-md-4 mb-4">
+            <div class="card p-4">
+                <h5 class="fw-bold mb-4 border-bottom pb-2">Input Data</h5>
+                
+                <div class="mb-3">
+                    <label class="form-label">Modal Tetap (M)</label>
+                    <input type="number" id="modal" class="form-control form-control-lg" 
+                           step="100000" placeholder="contoh: 1000000">
+                </div>
+                
+                <div class="mb-3">
+                    <label class="form-label">Bunga (%) per Tahun</label>
+                    <input type="number" id="bunga" class="form-control form-control-lg" 
+                           step="0.1" placeholder="contoh: 10">
+                </div>
+                
+                <div class="mb-4">
+                    <label class="form-label">Jangka Waktu (Tahun)</label>
+                    <input type="number" id="tahun" class="form-control form-control-lg" 
+                           step="1" placeholder="contoh: 5">
+                </div>
+                
+                <div class="d-grid gap-2">
+                    <button onclick="hitungSemua()" class="btn btn-primary py-3 shadow-sm">HITUNG SEKARANG</button>
+                    <button onclick="resetForm()" class="btn btn-outline-secondary py-2">BERSIHKAN</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-8 mb-4">
+            <div id="placeholderView" class="result-placeholder">
+                <div>
+                    <h5>Belum Ada Data</h5>
+                    <p>Silakan isi parameter di panel kiri.</p>
+                </div>
+            </div>
+
+            <div id="hasilSection">
+                <div class="row g-3 mb-4">
+                    <div class="col-md-8">
+                        <div class="card p-3">
+                            <h6 class="text-secondary fw-bold">Grafik Pertumbuhan Dana</h6>
+                            <canvas id="myChart"></canvas>
+                        </div>
+                    </div>
+                    <div class="col-md-4 text-center">
+                        <div class="card p-3 d-flex flex-column justify-content-center total-card">
+                            <h6 class="text-secondary fw-bold">Total Akhir</h6>
+                            <div id="ringkasanTotal" class="h3 text-success fw-bold my-2"></div>
+                            <small class="text-muted">Akumulasi saldo akhir</small>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card p-4">
+                    <h6 class="fw-bold mb-3">Rincian Pertumbuhan Per Tahun</h6>
+                    <div class="table-responsive" style="max-height: 400px; overflow-y: auto;">
+                        <table class="table table-hover table-bordered">
+                            <thead class="table-light sticky-top">
+                                <tr>
+                                    <th>Tahun</th>
+                                    <th>Saldo Awal + Setoran</th>
+                                    <th>Bunga</th>
+                                    <th>Saldo Akhir</th>
+                                </tr>
+                            </thead>
+                            <tbody id="bodyTabel"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let chartInstance = null;
+
+    function formatRupiah(angka) {
+        return new Intl.NumberFormat('id-ID', { 
+            style: 'currency', 
+            currency: 'IDR', 
+            maximumFractionDigits: 0 
+        }).format(angka);
+    }
+
+    function resetForm() {
+        document.getElementById('modal').value = '';
+        document.getElementById('bunga').value = '';
+        document.getElementById('tahun').value = '';
+        document.getElementById('hasilSection').style.display = 'none';
+        document.getElementById('placeholderView').style.display = 'flex';
+        if (chartInstance) chartInstance.destroy();
+    }
+
+    function hitungSemua() {
+        const M = parseFloat(document.getElementById('modal').value) || 0;
+        const i = (parseFloat(document.getElementById('bunga').value) || 0) / 100;
+        const n = parseInt(document.getElementById('tahun').value) || 0;
+
+        if (M <= 0 || n <= 0) {
+            alert("Harap masukkan Modal dan Jangka Waktu minimal 1.");
+            return;
+        }
+
+        let labels = [];
+        let dataSaldo = [];
+        let barisTabel = "";
+        let saldoBerjalan = 0;
+
+        for (let t = 1; t <= n; t++) {
+            let saldoAwalSetoran = saldoBerjalan + M;
+            let bungaTahunIni = saldoAwalSetoran * i;
+            let saldoAkhirTahun = saldoAwalSetoran + bungaTahunIni;
+
+            labels.push("Tahun " + t);
+            dataSaldo.push(Math.round(saldoAkhirTahun));
+
+            barisTabel += `<tr>
+                <td class="fw-bold text-center">${t}</td>
+                <td>${formatRupiah(saldoAwalSetoran)}</td>
+                <td>${formatRupiah(bungaTahunIni)}</td>
+                <td class="text-success fw-bold">${formatRupiah(saldoAkhirTahun)}</td>
+            </tr>`;
+
+            saldoBerjalan = saldoAkhirTahun;
+        }
+
+        document.getElementById('bodyTabel').innerHTML = barisTabel;
+        document.getElementById('ringkasanTotal').innerText = formatRupiah(saldoBerjalan);
+        document.getElementById('placeholderView').style.display = 'none';
+        document.getElementById('hasilSection').style.display = 'block';
+
+        updateGrafik(labels, dataSaldo);
+    }
+
+    function updateGrafik(labels, data) {
+        const ctx = document.getElementById('myChart').getContext('2d');
+        if (chartInstance) chartInstance.destroy();
+
+        chartInstance = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: 'Saldo Akhir (Rp)',
+                    data: data,
+                    borderColor: '#4e73df',
+                    backgroundColor: 'rgba(78, 115, 223, 0.1)',
+                    fill: true,
+                    tension: 0.3,
+                    pointRadius: 4
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        ticks: {
+                            callback: function(value) {
+                                return 'Rp ' + value.toLocaleString('id-ID');
+                            }
+                        }
+                    }
+                },
+                plugins: {
+                    tooltip: {
+                        callbacks: {
+                            label: function(context) {
+                                return 'Saldo: ' + formatRupiah(context.raw);
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+</script>
+
+</body>
+</html>
